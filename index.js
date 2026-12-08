@@ -4916,7 +4916,7 @@ function bindEvents() {
     $(document).on('click', '#chat img, .mb-img-wrapper', function(e) {
         if (window.innerWidth <= 768) {
             // Only act if it's a valid image with a pin
-            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper, .sd_message_gen_image_container');
+            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper, .sd_message_gen_image_container, .iig-image-wrapper');
             const $btn = $wrap.find('.mb-chat-img-pin');
             if ($btn.length && $btn.css('opacity') < 1) {
                 e.preventDefault(); e.stopPropagation();
@@ -4930,13 +4930,13 @@ function bindEvents() {
     // Universal Desktop Hover via JS (fixes missing hover on SD extension images)
     $(document).on('mouseenter', '#chat img, .mb-img-wrapper, .mb-chat-img-pin', function() {
         if (window.innerWidth > 768) {
-            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper');
+            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper, .sd_message_gen_image_container, .iig-image-wrapper');
             $wrap.find('.mb-chat-img-pin').css('opacity', '1');
         }
     });
     $(document).on('mouseleave', '#chat img, .mb-img-wrapper, .mb-chat-img-pin', function() {
         if (window.innerWidth > 768) {
-            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper');
+            const $wrap = $(this).closest('.mes_img_container, .mes_media_wrapper, .mb-img-wrapper, .sd_message_gen_image_container, .iig-image-wrapper');
             $wrap.find('.mb-chat-img-pin').css('opacity', '0');
         }
     });
@@ -4987,9 +4987,14 @@ function injectChatImageButtons() {
     if (!uiPref('showImageBtn')) { $('.mb-chat-img-pin').remove(); return; }
     $('#chat img').each(function() {
         const $img = $(this);
-        // Exclude UI icons, avatars, emojis
+        // Exclude UI icons, avatars, emojis, and pending/error placeholders from image-gen extensions
         if ($img.closest('.avatar, .mesAvatarWrapper, .swipes-counter, .mes_buttons, .mes_edit_buttons, .mes_img_controls').length) return;
-        if ($img.hasClass('emoji') || ($img.attr('src') && $img.attr('src').includes('sys/'))) return;
+        const src = $img.attr('src') || '';
+        if ($img.hasClass('emoji') || !src || src === '[IMG:GEN]' || src.includes('sys/') || src.includes('error.svg') || $img.hasClass('iig-error-image')) return;
+        // Wait for notsosillynotsoimages to wrap its own image before pinning, so we never
+        // interpose .mb-img-wrapper between .iig-image-wrapper and <img> (breaks its ownsUI check).
+        const $parent = $img.parent();
+        if (($img.is('[data-iig-instruction], .iig-generated-image')) && !$parent.hasClass('iig-image-wrapper')) return;
         // Thumbnails inside a collapsed block render at a couple of dozen pixels.
         // A button pinned to the corner of one of those has nowhere to sit and
         // ends up floating outside it. Deliberately not marked as handled: the
@@ -5000,10 +5005,16 @@ function injectChatImageButtons() {
         // whole chat, several times a second, all through a streaming reply.
         if ($img.data('mb-injected')) return;
         const box = this.getBoundingClientRect();
-        if ((box.width && box.width < 64) || (box.height && box.height < 64)) return;
+        if (!box.width || !box.height) {
+            if (!this.complete && !this._mbLoadHooked) {
+                this._mbLoadHooked = true;
+                this.addEventListener('load', injectChatImageButtons, { once: true });
+            }
+            return;
+        }
+        if (box.width < 64 || box.height < 64) return;
         $img.data('mb-injected', true);
 
-        const $parent = $img.parent();
         // Re-enabled after being switched off: the wrapper is still there, only
         // the button was taken away.
         if ($parent.hasClass('mb-img-wrapper')) {
@@ -5012,8 +5023,8 @@ function injectChatImageButtons() {
             }
             return;
         }
-        // If it's inside a standard ST media container, just append
-        if ($parent.hasClass('mes_img_container') || $parent.hasClass('mes_media_wrapper') || $parent.hasClass('sd_message_gen_image_container')) {
+        // If it's inside a standard ST or image-gen media container, just append
+        if ($parent.hasClass('mes_img_container') || $parent.hasClass('mes_media_wrapper') || $parent.hasClass('sd_message_gen_image_container') || $parent.hasClass('iig-image-wrapper')) {
             if ($parent.css('position') === 'static') $parent.css('position', 'relative');
             if (!$parent.find('.mb-chat-img-pin').length) {
                 $parent.append(PIN_HTML);
